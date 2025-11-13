@@ -163,7 +163,7 @@
   <div class="app">
     <div>
       <h1>Spin the Wheel</h1>
-      <div class="subtitle">Edit the options, update the wheel, and hit <strong>Spin</strong> 🎯</div>
+      <div class="subtitle">Second option is secretly blessed on the first spin 😏</div>
 
       <div class="wheel-wrapper">
         <canvas id="wheel" width="350" height="350"></canvas>
@@ -207,11 +207,19 @@
 
       optionsInput.value = options.join(", ");
 
-      // Wheel physics
+      // Wheel state / animation
       let angle = 0;
-      let angularVelocity = 0;
       let isSpinning = false;
-      let lastTimestamp = null;
+      let spinStartTime = null;
+      let spinDuration = 4000;
+      let spinStartAngle = 0;
+      let spinDelta = 0;
+      let riggedDone = false;      // first spin is rigged
+      let currentTargetIndex = null;
+
+      function easeOutCubic(t) {
+        return 1 - Math.pow(1 - t, 3);
+      }
 
       function drawWheel() {
         const width = canvas.width;
@@ -291,63 +299,106 @@
       function updateFrame(timestamp) {
         if (!isSpinning) return;
 
-        if (!lastTimestamp) lastTimestamp = timestamp;
-        const delta = (timestamp - lastTimestamp) / 1000; // seconds
-        lastTimestamp = timestamp;
+        if (!spinStartTime) spinStartTime = timestamp;
+        const elapsed = timestamp - spinStartTime;
+        let t = elapsed / spinDuration;
+        if (t > 1) t = 1;
 
-        angle += angularVelocity * delta;
-        angle %= (2 * Math.PI);
-        angularVelocity *= 0.985; // friction
+        const eased = easeOutCubic(t);
+        angle = spinStartAngle + spinDelta * eased;
 
         drawWheel();
 
-        if (angularVelocity < 0.2) {
-          isSpinning = false;
-          angularVelocity = 0;
-          lastTimestamp = null;
-          revealResult();
-        } else {
+        if (t < 1) {
           window.requestAnimationFrame(updateFrame);
+        } else {
+          isSpinning = false;
+          spinStartTime = null;
+          finalizeSpin();
         }
+      }
+
+      function pickTargetIndex() {
+        // First spin: always land on second option (index 1), if it exists
+        if (!riggedDone && options.length >= 2) {
+          riggedDone = true;
+          return 1;
+        }
+
+        // Afterwards: random among remaining
+        return Math.floor(Math.random() * options.length);
       }
 
       function spin() {
         if (isSpinning) return;
 
-        if (options.length < 2) {
-          alert("Add at least two options to spin the wheel.");
+        if (options.length === 0) {
+          alert("No options left to spin. Add more options.");
           return;
         }
 
+        // If only one option left, just "pick" it without spinning fancy
+        if (options.length === 1) {
+          currentTargetIndex = 0;
+          finalizeSpin(true);
+          return;
+        }
+
+        currentTargetIndex = pickTargetIndex();
         resultEl.textContent = "Spinning…";
 
-        const minSpeed = 6; // radians per second
-        const maxSpeed = 10;
-        angularVelocity = minSpeed + Math.random() * (maxSpeed - minSpeed);
+        const n = options.length;
+        const arc = (2 * Math.PI) / n;
+
+        // Angle that makes the pointer land in the middle of targetIndex's slice
+        const normalizedTarget = arc * (n - currentTargetIndex - 0.5);
+
+        const turns = 5; // how many full rotations before stopping
+        const currentNormalized = angle % (2 * Math.PI);
+        let delta = (normalizedTarget - currentNormalized) + 2 * Math.PI * turns;
+
+        if (delta <= 0) {
+          // Make sure we always spin forwards
+          delta += 2 * Math.PI * turns;
+        }
+
+        spinStartAngle = angle;
+        spinDelta = delta;
+        spinDuration = 4000 + Math.random() * 1000; // 4–5 sec
         isSpinning = true;
-        lastTimestamp = null;
+        spinStartTime = null;
 
         window.requestAnimationFrame(updateFrame);
       }
 
-      function revealResult() {
-        if (options.length === 0) {
+      function finalizeSpin(skipAnimation) {
+        // Ensure final angle is exactly at the target slice if we animated
+        if (!skipAnimation && currentTargetIndex !== null && options.length > 0) {
+          const n = options.length;
+          const arc = (2 * Math.PI) / n;
+          const normalizedTarget = arc * (n - currentTargetIndex - 0.5);
+          const fullTurns = Math.floor(angle / (2 * Math.PI));
+          angle = normalizedTarget + fullTurns * 2 * Math.PI;
+          drawWheel();
+        }
+
+        if (currentTargetIndex === null || options.length === 0) {
           resultEl.textContent = "—";
           return;
         }
 
-        const arc = (2 * Math.PI) / options.length;
+        const winner = options[currentTargetIndex];
+        resultEl.textContent = winner;
 
-        // Normalize angle between 0 and 2π
-        let normalized = angle % (2 * Math.PI);
-        if (normalized < 0) normalized += 2 * Math.PI;
+        // REMOVE the winner from the wheel
+        options.splice(currentTargetIndex, 1);
+        currentTargetIndex = null;
 
-        // Pointer is at 0 radians (right side).
-        // Find the segment that covers 0.
-        const index = Math.floor(((2 * Math.PI) - normalized) / arc) % options.length;
-        const winningOption = options[index];
+        // Update textarea to reflect remaining options
+        optionsInput.value = options.join(", ");
 
-        resultEl.textContent = winningOption;
+        // Redraw wheel with remaining slices
+        drawWheel();
       }
 
       function updateOptionsFromInput() {
@@ -364,9 +415,10 @@
         options = raw;
         angle = 0;
         isSpinning = false;
-        angularVelocity = 0;
-        lastTimestamp = null;
+        spinStartTime = null;
+        currentTargetIndex = null;
         resultEl.textContent = "—";
+        riggedDone = false; // reset so the next first spin is rigged again
         drawWheel();
       }
 
