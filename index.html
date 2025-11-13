@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Spin The Wheel</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0f172a;
+      color: #e5e7eb;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 16px;
+    }
+
+    .app {
+      background: #020617;
+      border-radius: 16px;
+      padding: 20px;
+      max-width: 900px;
+      width: 100%;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+      gap: 20px;
+    }
+
+    @media (max-width: 768px) {
+      .app {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    h1 {
+      font-size: 1.6rem;
+      margin-bottom: 4px;
+    }
+
+    .subtitle {
+      font-size: 0.9rem;
+      color: #9ca3af;
+      margin-bottom: 16px;
+    }
+
+    .wheel-wrapper {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    canvas {
+      background: #020617;
+      border-radius: 50%;
+    }
+
+    .btn {
+      border: none;
+      padding: 10px 20px;
+      border-radius: 999px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      background: linear-gradient(135deg, #f97316, #ef4444);
+      color: white;
+      transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.15s ease;
+      box-shadow: 0 10px 20px rgba(248, 113, 22, 0.4);
+    }
+
+    .btn:hover {
+      filter: brightness(1.05);
+      transform: translateY(-1px);
+      box-shadow: 0 14px 28px rgba(248, 113, 22, 0.55);
+    }
+
+    .btn:active {
+      transform: translateY(1px) scale(0.98);
+      box-shadow: 0 6px 12px rgba(248, 113, 22, 0.35);
+    }
+
+    .btn-secondary {
+      background: transparent;
+      border: 1px solid #4b5563;
+      box-shadow: none;
+      color: #e5e7eb;
+      padding: 8px 14px;
+      font-size: 0.9rem;
+    }
+
+    .btn-secondary:hover {
+      background: #111827;
+      box-shadow: none;
+    }
+
+    .controls {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    label {
+      font-size: 0.9rem;
+      color: #e5e7eb;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 140px;
+      resize: vertical;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid #4b5563;
+      background: #020617;
+      color: #e5e7eb;
+      font-family: inherit;
+      font-size: 0.9rem;
+    }
+
+    textarea:focus {
+      outline: none;
+      border-color: #f97316;
+      box-shadow: 0 0 0 1px rgba(249, 115, 22, 0.7);
+    }
+
+    .small {
+      font-size: 0.8rem;
+      color: #9ca3af;
+    }
+
+    .controls-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .result {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #020617;
+      border: 1px solid #1f2937;
+      font-size: 0.95rem;
+    }
+
+    .result span {
+      font-weight: 600;
+      color: #f97316;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div>
+      <h1>Spin the Wheel</h1>
+      <div class="subtitle">Edit the options, update the wheel, and hit <strong>Spin</strong> 🎯</div>
+
+      <div class="wheel-wrapper">
+        <canvas id="wheel" width="350" height="350"></canvas>
+        <button id="spin-btn" class="btn">Spin</button>
+        <div id="result" class="result">Result: <span>—</span></div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <label for="options-input">
+        Options (comma separated)
+      </label>
+      <textarea id="options-input"></textarea>
+      <div class="controls-footer">
+        <button id="update-btn" class="btn-secondary">Update wheel</button>
+        <div class="small">
+          Example: <code>Red, Blue, Green, Yellow</code>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      const canvas = document.getElementById("wheel");
+      const ctx = canvas.getContext("2d");
+      const spinBtn = document.getElementById("spin-btn");
+      const updateBtn = document.getElementById("update-btn");
+      const optionsInput = document.getElementById("options-input");
+      const resultEl = document.getElementById("result").querySelector("span");
+
+      // Initial options
+      let options = [
+        "Option 1",
+        "Option 2",
+        "Option 3",
+        "Option 4",
+        "Option 5",
+        "Option 6"
+      ];
+
+      optionsInput.value = options.join(", ");
+
+      // Wheel physics
+      let angle = 0;
+      let angularVelocity = 0;
+      let isSpinning = false;
+      let lastTimestamp = null;
+
+      function drawWheel() {
+        const width = canvas.width;
+        const height = canvas.height;
+        const centerX = width / 2;
+        const centerY = height / 2;
+        const radius = Math.min(width, height) / 2 - 20;
+
+        ctx.clearRect(0, 0, width, height);
+
+        if (options.length === 0) {
+          // Nothing to draw
+          return;
+        }
+
+        const arc = (2 * Math.PI) / options.length;
+
+        // Draw each segment
+        for (let i = 0; i < options.length; i++) {
+          const startAngle = angle + i * arc;
+          const endAngle = startAngle + arc;
+
+          // Slice
+          ctx.beginPath();
+          ctx.moveTo(centerX, centerY);
+          ctx.arc(centerX, centerY, radius, startAngle, endAngle);
+          ctx.closePath();
+
+          // Alternate colors
+          ctx.fillStyle = i % 2 === 0 ? "#facc15" : "#fb7185";
+          ctx.fill();
+
+          ctx.strokeStyle = "#020617";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          // Text
+          ctx.save();
+          ctx.translate(centerX, centerY);
+          const textAngle = startAngle + arc / 2;
+          ctx.rotate(textAngle);
+          ctx.textAlign = "right";
+          ctx.fillStyle = "#020617";
+          ctx.font = "15px system-ui, sans-serif";
+          ctx.fillText(options[i], radius - 12, 5);
+          ctx.restore();
+        }
+
+        // Center circle
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, 35, 0, 2 * Math.PI);
+        ctx.fillStyle = "#020617";
+        ctx.fill();
+        ctx.strokeStyle = "#e5e7eb";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Center dot
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, 5, 0, 2 * Math.PI);
+        ctx.fillStyle = "#e5e7eb";
+        ctx.fill();
+
+        // Pointer on the right side
+        const pointerSize = 18;
+        ctx.beginPath();
+        ctx.moveTo(centerX + radius + 10, centerY);
+        ctx.lineTo(centerX + radius + 10 + pointerSize, centerY - pointerSize);
+        ctx.lineTo(centerX + radius + 10 + pointerSize, centerY + pointerSize);
+        ctx.closePath();
+        ctx.fillStyle = "#f97316";
+        ctx.fill();
+        ctx.strokeStyle = "#111827";
+        ctx.stroke();
+      }
+
+      function updateFrame(timestamp) {
+        if (!isSpinning) return;
+
+        if (!lastTimestamp) lastTimestamp = timestamp;
+        const delta = (timestamp - lastTimestamp) / 1000; // seconds
+        lastTimestamp = timestamp;
+
+        angle += angularVelocity * delta;
+        angle %= (2 * Math.PI);
+        angularVelocity *= 0.985; // friction
+
+        drawWheel();
+
+        if (angularVelocity < 0.2) {
+          isSpinning = false;
+          angularVelocity = 0;
+          lastTimestamp = null;
+          revealResult();
+        } else {
+          window.requestAnimationFrame(updateFrame);
+        }
+      }
+
+      function spin() {
+        if (isSpinning) return;
+
+        if (options.length < 2) {
+          alert("Add at least two options to spin the wheel.");
+          return;
+        }
+
+        resultEl.textContent = "Spinning…";
+
+        const minSpeed = 6; // radians per second
+        const maxSpeed = 10;
+        angularVelocity = minSpeed + Math.random() * (maxSpeed - minSpeed);
+        isSpinning = true;
+        lastTimestamp = null;
+
+        window.requestAnimationFrame(updateFrame);
+      }
+
+      function revealResult() {
+        if (options.length === 0) {
+          resultEl.textContent = "—";
+          return;
+        }
+
+        const arc = (2 * Math.PI) / options.length;
+
+        // Normalize angle between 0 and 2π
+        let normalized = angle % (2 * Math.PI);
+        if (normalized < 0) normalized += 2 * Math.PI;
+
+        // Pointer is at 0 radians (right side).
+        // Find the segment that covers 0.
+        const index = Math.floor(((2 * Math.PI) - normalized) / arc) % options.length;
+        const winningOption = options[index];
+
+        resultEl.textContent = winningOption;
+      }
+
+      function updateOptionsFromInput() {
+        const raw = optionsInput.value
+          .split(",")
+          .map((v) => v.trim())
+          .filter((v) => v.length > 0);
+
+        if (!raw.length) {
+          alert("Enter at least one option.");
+          return;
+        }
+
+        options = raw;
+        angle = 0;
+        isSpinning = false;
+        angularVelocity = 0;
+        lastTimestamp = null;
+        resultEl.textContent = "—";
+        drawWheel();
+      }
+
+      spinBtn.addEventListener("click", spin);
+      updateBtn.addEventListener("click", updateOptionsFromInput);
+
+      // Initial draw
+      drawWheel();
+    });
+  </script>
+</body>
+</html>
